@@ -4,7 +4,7 @@ import Network
 
 /// Everything runs on the main queue.
 final class Server: ObservableObject {
-    @Published private(set) var code: String
+    @Published private(set) var code: String?
     @Published private(set) var connected = false
     @Published private(set) var problem: String?
     @Published private(set) var trusted = AXIsProcessTrusted()
@@ -16,9 +16,11 @@ final class Server: ObservableObject {
     private var timer: Timer?
 
     init() {
-        if let saved = CodeStore.load() { code = saved } else {
-            code = PairingCode.random()
-            CodeStore.save(code)
+        do {
+            code = try CodeStore.serverCode()
+        } catch {
+            problem = error.localizedDescription
+            return
         }
         start()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -30,8 +32,10 @@ final class Server: ObservableObject {
     }
 
     func newCode() {
-        code = PairingCode.random()
-        CodeStore.save(code)
+        guard code != nil else { return }
+        let replacement = PairingCode.random()
+        CodeStore.save(replacement)
+        code = replacement
         drop()
         start()
     }
@@ -42,6 +46,7 @@ final class Server: ObservableObject {
     }
 
     private func start() {
+        guard let code else { return }
         listener?.cancel()
         do {
             let l = try NWListener(using: Link.parameters(code: code))
@@ -91,6 +96,8 @@ final class Server: ObservableObject {
         readFrame(from: c) { [weak self] frame in
             guard let self, c === self.connection else { return }
             switch frame {
+            case .toggleSkydive:
+                if self.trusted { MainActor.assumeIsolated { SkydivePanel.toggle() } }
             case .pointer(let data):
                 guard let message = Message(data) else { return self.drop() }
                 if self.trusted { self.pointer.handle(message) }

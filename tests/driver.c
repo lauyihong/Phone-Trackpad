@@ -69,6 +69,8 @@ int main(int argc, char **argv) {
     }
     check(consistent && found > 60, "every property reports a consistent size and rejects short buffers");
 
+    const UInt32 delay = number(mic, kAudioDevicePropertyLatency, I);
+    check(delay == 1024 && number(feed, kAudioDevicePropertyLatency, O) == 0, "delay reported on input only");
     float in[512], out[512];
     for (int i = 0; i < 512; i++) in[i] = (i + 1) / 512.0f;
     (*d)->StartIO(d, mic, 1);
@@ -81,17 +83,44 @@ int main(int argc, char **argv) {
         double t = 16000 + c * 512;
         for (int i = 0; i < 512; i++) in[i] = (float)(c * 512 + i);
         io(feed, kAudioServerPlugInIOOperationWriteMix, t, 512, in);
-        io(mic, kAudioServerPlugInIOOperationReadInput, t, 512, out);
+        io(mic, kAudioServerPlugInIOOperationReadInput, t + delay, 512, out);
         ok &= !memcmp(in, out, sizeof in);
     }
     check(ok, "fed samples reach the microphone unchanged across 200 cycles");
-    io(mic, kAudioServerPlugInIOOperationReadInput, 16000 + 200 * 512, 512, out);
+    io(mic, kAudioServerPlugInIOOperationReadInput, 16000 + 200 * 512 + delay, 512, out);
     ok = 1; for (int i = 0; i < 512; i++) ok &= out[i] == 0;
     check(ok, "silence, not a repeat, after the feed stops");
     io(feed, kAudioServerPlugInIOOperationWriteMix, 900000, 512, in);
-    io(mic, kAudioServerPlugInIOOperationReadInput, 900000 - 512, 512, out);
+    io(mic, kAudioServerPlugInIOOperationReadInput, 900000 - 512 + delay, 512, out);
     ok = 1; for (int i = 0; i < 512; i++) ok &= out[i] == 0;
     check(ok, "old audio is not replayed after a gap");
+
+    // Independent HAL devices may consume each cycle before the producer runs.
+    // A continuous nonzero feed must not yield permanent silence in that order.
+    for (int frames = 128; frames <= 512; frames *= 2) {
+        int received = 0, ordered = 1;
+        for (int c = 0; c < 100; c++) {
+            double t = 1000000 + frames * 1000 + c * frames;
+            io(mic, kAudioServerPlugInIOOperationReadInput, t, frames, out);
+            if (c >= 16 && out[0] != 0) received++;
+            for (int i = 0; i < frames; i++) {
+                int index = c * frames + i;
+                float expected = index < (int)delay ? 0 : (float)(index + 1 - delay);
+                if (out[i] != expected) ordered = 0;
+                in[i] = (float)(index + 1);
+            }
+            io(feed, kAudioServerPlugInIOOperationWriteMix, t, frames, in);
+        }
+        printf("read first, %d frames: %d/84 non-silent blocks after warmup\n", frames, received);
+        check(ordered, "read-first samples arrive in order after the declared latency");
+        check(received == 84, "read-first scheduling delivers the feed");
+    }
+
+    (*d)->StopIO(d, feed, 2);
+    io(mic, kAudioServerPlugInIOOperationReadInput, 1000000 + 512 * 1100, 512, out);
+    ok = 1; for (int i = 0; i < 512; i++) ok &= out[i] == 0;
+    check(ok, "last feed stop discards pending audio even while the microphone remains open");
+    (*d)->StartIO(d, feed, 2);
 
     Float64 s1, s2; UInt64 h1, h2, seed1, seed2;
     (*d)->GetZeroTimeStamp(d, mic, 1, &s1, &h1, &seed1);

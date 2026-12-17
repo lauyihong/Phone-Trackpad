@@ -60,7 +60,7 @@ final class PhoneAudio: ObservableObject {
             guard let unit, request.contains(.speaker), !request.contains(.speakerMuted) else { return }
             let samples = PCM.decode(pcm)
             unit.playback.write(samples, samples.count)
-        case .pointer, .request: break
+        case .pointer, .request, .toggleSkydive: break
         }
     }
 

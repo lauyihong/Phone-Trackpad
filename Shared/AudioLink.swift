@@ -33,6 +33,7 @@ enum Frame: Equatable {
     case request(AudioRequest)
     case status(mic: LegState, speaker: LegState)
     case audio(Data)
+    case toggleSkydive
 
     enum Header: Equatable { case complete(Frame), audioFollows }
 
@@ -50,6 +51,7 @@ enum Frame: Equatable {
             guard let mic = LegState(rawValue: x), let speaker = LegState(rawValue: y) else { return nil }
             return .complete(.status(mic: mic, speaker: speaker))
         case 9: return x == UInt32(AudioFormat.frameBytes) && y == 0 ? .audioFollows : nil
+        case 10: return x == 0 && y == 0 ? .complete(.toggleSkydive) : nil
         default: return nil
         }
     }
@@ -61,6 +63,7 @@ enum Frame: Equatable {
             return d
         }
         switch self {
+        case .toggleSkydive: return pack(10, 0, 0)
         case .pointer(let d): return d
         case .request(let r): return pack(7, r.rawValue, 0)
         case .status(let mic, let speaker): return pack(8, mic.rawValue, speaker.rawValue)

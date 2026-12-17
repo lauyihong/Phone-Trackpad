@@ -82,18 +82,54 @@ enum CodeStore {
                                                kSecAttrService as String: "PhoneTrackpad",
                                                kSecAttrAccount as String: "pairing-code"]
 
-    static func load() -> String? {
+    struct Failure: LocalizedError {
+        let operation: String
+        let status: OSStatus
+
+        var errorDescription: String? {
+            "Could not \(operation) the pairing code in Keychain (OSStatus \(status)). Pairing stopped. Check Keychain access and reopen Phone Trackpad."
+        }
+    }
+
+    private static func lookup() -> (OSStatus, Data?) {
         var q = query
         q[kSecReturnData as String] = true
         var item: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        return (status, item as? Data)
+    }
+
+    // Only an explicit item-not-found result means first use.
+    static func load(result: (OSStatus, Data?) = lookup()) throws -> String? {
+        let (status, data) = result
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw Failure(operation: "read", status: status) }
+        guard let data, let code = String(data: data, encoding: .utf8),
+              code.count == PairingCode.length, PairingCode.normalize(code) == code else {
+            throw Failure(operation: "decode", status: errSecDecode)
+        }
+        return code
+    }
+
+    static func serverCode(result: (OSStatus, Data?) = lookup(),
+                           generate: () -> String = PairingCode.random,
+                           insert: (String) -> OSStatus = add) throws -> String {
+        if let saved = try load(result: result) { return saved }
+        let code = generate()
+        // Never delete or replace an item that appeared after the lookup.
+        let status = insert(code)
+        guard status == errSecSuccess else { throw Failure(operation: "save", status: status) }
+        return code
+    }
+
+    private static func add(_ code: String) -> OSStatus {
+        var q = query
+        q[kSecValueData as String] = Data(code.utf8)
+        return SecItemAdd(q as CFDictionary, nil)
     }
 
     static func save(_ code: String) {
         SecItemDelete(query as CFDictionary)
-        var q = query
-        q[kSecValueData as String] = Data(code.utf8)
-        SecItemAdd(q as CFDictionary, nil)
+        _ = add(code)
     }
 }
