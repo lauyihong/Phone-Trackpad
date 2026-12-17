@@ -1,5 +1,7 @@
 # Phone Trackpad
 
+<img src="phone-trackpad.png" alt="Phone Trackpad connected" width="240">
+
 Use your iPhone as a trackpad for your Mac. Made for a Mac mini with no mouse, where voice control software does the typing.
 
 The two devices connect directly over your local network. The connection is encrypted, uses no server, and needs no third-party dependencies.
