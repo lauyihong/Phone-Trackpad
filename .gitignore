@@ -1,0 +1,31 @@
+# Build output: signed apps, provisioning profiles, logs
+build/
+DerivedData/
+
+# Signing material
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.cer
+*.certSigningRequest
+*.pem
+*.key
+*.keychain
+*.keychain-db
+
+# Packaged apps
+*.ipa
+*.xcarchive
+*.dSYM/
+
+# Xcode and macOS user data
+xcuserdata/
+*.xcuserstate
+.DS_Store
+
+# Environment files and logs
+.env
+.env.*
+!.env.example
+*.log
