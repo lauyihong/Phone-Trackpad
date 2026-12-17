@@ -18,7 +18,7 @@ private struct MenuContent: View {
     @ObservedObject var audio: MacAudio
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Text(server.connected ? "iPhone connected" : "Waiting for iPhone")
+        Text(server.code == nil ? "Pairing stopped" : (server.connected ? "iPhone connected" : "Waiting for iPhone"))
         if audio.mic == .running { Text("iPhone microphone in use") }
         if audio.speaker == .running || audio.speaker == .silent { Text("Mac sound is playing on iPhone") }
         Toggle("Allow audio", isOn: $audio.allowed)
@@ -36,16 +36,20 @@ private struct MainView: View {
             HStack {
                 Text("Phone Trackpad").type(Tokens.TypeScale.brand).textCase(.uppercase)
                 Spacer()
-                Status(on: server.connected, text: server.connected ? "Connected" : "Waiting")
+                Status(on: server.connected, text: server.code == nil ? "Stopped" : (server.connected ? "Connected" : "Waiting"))
             }
             Rule()
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-                Label12("Pairing code")
-                Text(PairingCode.grouped(server.code)).type(Tokens.TypeScale.code).textSelection(.enabled)
-                    .padding(Tokens.Space.s5).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(Tokens.Colors.surface)).hairline()
-                Text("Open Phone Trackpad on the iPhone and enter this code once.")
-                    .type(Tokens.TypeScale.body, Tokens.Colors.textBody)
+                if let code = server.code {
+                    Label12("Pairing code")
+                    Text(PairingCode.grouped(code)).type(Tokens.TypeScale.code).textSelection(.enabled)
+                        .padding(Tokens.Space.s5).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(Tokens.Colors.surface)).hairline()
+                    Text("Open Phone Trackpad on the iPhone and enter this code once.")
+                        .type(Tokens.TypeScale.body, Tokens.Colors.textBody)
+                } else if let problem = server.problem {
+                    Text(problem).type(Tokens.TypeScale.body).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Rule()
             VStack(alignment: .leading, spacing: Tokens.Space.s3) {
@@ -64,17 +68,22 @@ private struct MainView: View {
                 Toggle("Allow audio with the paired iPhone (⌘U)", isOn: $audio.allowed).keyboardShortcut("u")
                     .type(Tokens.TypeScale.body)
                 if audio.allowed {
-                    Status(on: audio.mic == .running, text: "iPhone microphone: " + audio.mic.word(muted: audio.request.contains(.micMuted)))
+                    if audio.mic == .running && !audio.request.contains(.micMuted) {
+                        Status(on: audio.reception == .signal, text: "iPhone mic: " + audio.reception.rawValue)
+                    } else {
+                        Status(on: false, text: "iPhone mic: " + audio.mic.word(muted: audio.request.contains(.micMuted)))
+                    }
                     Status(on: audio.speaker == .running, text: "Sound to iPhone: " + audio.speaker.word(muted: audio.request.contains(.speakerMuted)))
                 }
                 Text(audio.allowed ? "Start and stop each direction on the iPhone. Turning this off stops both."
                                    : "Off. The iPhone cannot send or receive sound.")
                     .type(Tokens.TypeScale.body, Tokens.Colors.textBody).fixedSize(horizontal: false, vertical: true)
             }
-            if let problem = server.problem {
+            if server.code != nil, let problem = server.problem {
                 Text(problem).type(Tokens.TypeScale.body).fixedSize(horizontal: false, vertical: true)
             }
             Button("New code (⌘N)") { server.newCode() }.buttonStyle(LinkButton()).keyboardShortcut("n")
+                .disabled(server.code == nil)
         }
         .padding(Tokens.Space.s8)
         .frame(width: 440)

@@ -10,6 +10,9 @@ final class MacAudio: ObservableObject {
     @Published private(set) var mic = LegState.off
     @Published private(set) var speaker = LegState.off
 
+    @Published private(set) var reception = MicReception.State.waiting
+    private var incoming = MicReception()
+
     private var connection: NWConnection?
     private var sender: AudioSender?
     private var phoneSpeaksAudio = false // an older phone app must never receive audio messages
@@ -38,13 +41,25 @@ final class MacAudio: ObservableObject {
     func play(_ pcm: Data) {
         guard allowed, mic == .running, request.contains(.mic), !request.contains(.micMuted) else { return }
         let samples = PCM.decode(pcm)
+        let now = ProcessInfo.processInfo.systemUptime
+        incoming.accept(samples, at: now)
+        updateReception(at: now)
         playback.write(samples, samples.count)
+    }
+
+    private func updateReception(at now: TimeInterval) {
+        if !allowed || mic != .running || !request.contains(.mic) || request.contains(.micMuted) {
+            incoming = MicReception()
+        }
+        let next = incoming.state(at: now)
+        if next != reception { reception = next }
     }
 
     /// Once a second: follow output-device changes, notice a removed driver, report silence.
     func tick() { if allowed, !request.isDisjoint(with: [.mic, .speaker]) { apply(retry: false) } }
 
     private func apply(reply: Bool = false, retry: Bool = true) {
+        updateReception(at: ProcessInfo.processInfo.systemUptime)
         let asked = request, allowed = allowed, sender = sender
         let wantMic = allowed && asked.contains(.mic), wantSpeaker = allowed && asked.contains(.speaker)
         sender?.enabled = wantSpeaker && !asked.contains(.speakerMuted)
@@ -68,7 +83,10 @@ final class MacAudio: ObservableObject {
     private func publish(_ newMic: LegState, _ newSpeaker: LegState, for asked: AudioRequest, reply: Bool) {
         guard asked == request else { return } // a newer request is already on its way through `control`
         let changed = newMic != mic || newSpeaker != speaker
-        if newMic != mic { mic = newMic }
+        if newMic != mic {
+            mic = newMic
+            updateReception(at: ProcessInfo.processInfo.systemUptime)
+        }
         if newSpeaker != speaker { speaker = newSpeaker }
         if phoneSpeaksAudio, changed || reply {
             connection?.send(content: Frame.status(mic: mic, speaker: speaker).data, completion: .contentProcessed { _ in })

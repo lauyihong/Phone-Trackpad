@@ -51,9 +51,17 @@ struct AudioSheet: View {
                 Status(on: isOn && !isMuted && state == .running, text: !isOn ? "Off" : isMuted ? "Muted" : state.word)
             }
             Text(detail).type(Tokens.TypeScale.body, Tokens.Colors.textBody)
+            if on == .mic && isOn && !isMuted && state == .running {
+                HStack {
+                    Label12("iPhone level")
+                    MicLevelBars(level: audio.level)
+                }
+            }
             if isOn, let hint = state.hint { Text(hint).type(Tokens.TypeScale.body) }
             HStack(spacing: Tokens.Space.s6) {
-                Button(isOn ? "Stop" : "Start", action: isOn ? stop : start).buttonStyle(PrimaryButton())
+                let label = on == .mic ? "Mic" : "Speaker"
+                Button((isOn ? "Stop " : "Start ") + label, action: isOn ? stop : start)
+                    .buttonStyle(PrimaryButton())
                 if isOn { Button(isMuted ? "Unmute" : "Mute", action: mute).buttonStyle(LinkButton()) }
             }
             .accessibilityElement(children: .contain).accessibilityLabel(title)

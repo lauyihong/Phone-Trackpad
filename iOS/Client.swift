@@ -8,13 +8,13 @@ final class Client: ObservableObject {
     @Published private(set) var state = State.idle { didSet { UIApplication.shared.isIdleTimerDisabled = state == .connected } }
     @Published private(set) var macs: [NWBrowser.Result] = []
     @Published private(set) var message: String?
-    @Published var code = CodeStore.load() ?? ""
+    @Published var code = (try? CodeStore.load()) ?? ""
     @Published var selected: NWEndpoint?
     let audio = PhoneAudio()
 
     private var browser: NWBrowser?
     private var connection: NWConnection?
-    private var autoConnect = CodeStore.load() != nil
+    private var autoConnect = (try? CodeStore.load()) != nil
     private let lastMac = "lastMac"
 
     static func name(_ endpoint: NWEndpoint?) -> String {
@@ -103,9 +103,13 @@ final class Client: ObservableObject {
         close(nil)
     }
 
-    func send(_ m: Message) {
+    func send(_ m: Message) { send(m.data) }
+
+    func toggleSkydive() { send(Frame.toggleSkydive.data) }
+
+    private func send(_ data: Data) {
         guard state == .connected, let c = connection else { return }
-        c.send(content: m.data, completion: .contentProcessed { [weak self] error in
+        c.send(content: data, completion: .contentProcessed { [weak self] error in
             if let error, let self, c === self.connection { self.fail(error) }
         })
     }

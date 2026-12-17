@@ -6,6 +6,13 @@ func check(_ ok: Bool, _ name: String) { print(ok ? "PASS" : "FAIL", name); if !
 func ramp(_ from: Int, _ n: Int) -> [Float] { (0..<n).map { Float(from + $0) } }
 
 // Wire format
+let toggle = Frame.toggleSkydive.data
+check(toggle == Data([10, 0, 0, 0, 0, 0, 0, 0, 0]) && Frame.header(toggle) == .complete(.toggleSkydive), "Skydive toggle round trip")
+check((1...8).allSatisfy { index in
+    var invalid = toggle
+    invalid[index] = 1
+    return Frame.header(invalid) == nil
+}, "Skydive toggle rejects nonzero reserved bytes")
 let pointer = Message(.move, -12.5, 0.25).data
 check(Frame.header(pointer) == .complete(.pointer(pointer)) && Message(pointer)?.x == -12.5, "pointer messages keep their original bytes")
 let request: AudioRequest = [.mic, .micMuted]
@@ -109,6 +116,39 @@ shown.show(0, live: false)
 let afterStop = shown.value
 shown.show(0.7, live: false)
 check(whileLive == 0.7 && afterStop == 0 && shown.value == 0, "zero after stop, and a late value cannot bring it back")
+
+// Synthetic iPhone frames through the actual encoder, sender and Mac-side decoding.
+var reception = MicReception()
+var wireTime = 0.0
+let feedBuffer = SampleBuffer(target: AudioFormat.playbackTarget, limit: AudioFormat.playbackLimit)
+let synthetic = AudioSender { data, done in
+    defer { done() }
+    guard Frame.header(data.prefix(Message.size)) == .audioFollows else { return }
+    let samples = PCM.decode(Data(data.dropFirst(Message.size)))
+    reception.accept(samples, at: wireTime)
+    feedBuffer.write(samples, samples.count)
+}
+check(reception.state(at: 0) == .waiting, "ready alone is not evidence of mic frames")
+synthetic.enabled = true
+_ = synthetic.send(PCM.encode(tone(0), 480))
+check(reception.state(at: 0) == .quiet, "silent PCM distinct from no frames")
+for i in 1...5 {
+    wireTime = Double(i) / 100
+    _ = synthetic.send(PCM.encode(tone(0.2), 480))
+}
+var block = [Float](repeating: 0, count: 512)
+check(reception.state(at: wireTime) == .signal && feedBuffer.read(&block, 512) && block.contains(where: { abs($0) > 0.1 }),
+      "synthetic mic reaches the Mac playback buffer across a 480/512 frame boundary")
+wireTime = 1.2
+_ = synthetic.send(PCM.encode(tone(0), 480))
+check(reception.state(at: wireTime) == .quiet, "old signal expires during silence")
+synthetic.enabled = false
+_ = synthetic.send(PCM.encode(tone(0.5), 480))
+check(reception.state(at: 2.3) == .waiting, "stalled or disabled sender returns to no frames")
+for leg: AudioRequest in [.mic, .speaker] {
+    let bytes = Frame.request(leg).data
+    check(bytes[1] == (leg == .mic ? 1 : 2) && Frame.header(bytes) == .complete(.request(leg)), "independent direction flag \(leg.rawValue)")
+}
 
 // Two threads, as in the app (meaningful under the thread sanitizer)
 let shared = SampleBuffer(target: 1_920, limit: 5_760)

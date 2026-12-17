@@ -11,7 +11,9 @@
 #include <string.h>
 
 enum { kMic = 2, kMicStream = 3, kFeed = 4, kFeedStream = 5 };
-enum { kRing = 16384, kPeriod = 16384 };
+// Feed and input are independent HAL callbacks. Read completed blocks even
+// when the microphone runs first. 1024 frames = 21.3 ms at 48 kHz.
+enum { kRing = 16384, kPeriod = 16384, kInputDelay = 1024 };
 static const Float64 kRate = 48000.0;
 
 static AudioServerPlugInDriverInterface gInterface;
@@ -98,7 +100,7 @@ static OSStatus deviceProperty(AudioObjectID o, const AudioObjectPropertyAddress
     case kAudioDevicePropertyIsHidden: PUT(UInt32, mic ? 0 : 1);
     case kAudioDevicePropertyDeviceCanBeDefaultDevice: PUT(UInt32, mic && a->mScope == kAudioObjectPropertyScopeInput);
     case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice: PUT(UInt32, 0);
-    case kAudioDevicePropertyLatency:
+    case kAudioDevicePropertyLatency: PUT(UInt32, mic ? kInputDelay : 0);
     case kAudioDevicePropertySafetyOffset: PUT(UInt32, 0);
     case kAudioDevicePropertyZeroTimeStampPeriod: PUT(UInt32, kPeriod);
     case kAudioDevicePropertyNominalSampleRate: PUT(Float64, kRate);
@@ -189,6 +191,11 @@ static OSStatus StopIO(AudioServerPlugInDriverRef d, AudioObjectID o, UInt32 cli
     pthread_mutex_lock(&gLock);
     UInt32 *n = &gRunning[o == kMic ? 0 : 1];
     if (*n) (*n)--;
+    // Don't drain the delay line into an open microphone after feed stop.
+    if (o == kFeed && !*n) {
+        atomic_store(&gStart, 0);
+        atomic_store(&gEnd, 0);
+    }
     pthread_mutex_unlock(&gLock);
     return 0;
 }
@@ -225,7 +232,8 @@ static OSStatus DoIOOperation(AudioServerPlugInDriverRef d, AudioObjectID o, Aud
         for (UInt32 i = 0; i < n; i++) atomic_store_explicit(&gSamples[(t + i) % kRing], buffer[i], memory_order_relaxed);
         atomic_store(&gEnd, t + n);
     } else if (o == kMic && op == kAudioServerPlugInIOOperationReadInput) {
-        const SInt64 t = (SInt64)cycle->mInputTime.mSampleTime, start = atomic_load(&gStart), end = atomic_load(&gEnd);
+        const SInt64 t = (SInt64)cycle->mInputTime.mSampleTime - kInputDelay;
+        const SInt64 start = atomic_load(&gStart), end = atomic_load(&gEnd);
         for (UInt32 i = 0; i < n; i++) {
             const SInt64 k = t + i;
             buffer[i] = k >= start && k < end && end - k <= kRing ? atomic_load_explicit(&gSamples[k % kRing], memory_order_relaxed) : 0;

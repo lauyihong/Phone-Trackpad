@@ -49,3 +49,28 @@ final class MicLevel: ObservableObject {
         if v != value { value = v }
     }
 }
+
+/// Mac-side observation of incoming PCM only. Retains no samples and does not
+/// imply that a downstream app has selected or read the virtual microphone.
+struct MicReception {
+    enum State: String {
+        case waiting = "No frames"
+        case quiet = "Silent frames"
+        case signal = "Signal received"
+    }
+
+    private var lastFrame: TimeInterval?
+    private var lastSignal: TimeInterval?
+
+    mutating func accept(_ samples: [Float], at time: TimeInterval) {
+        guard !samples.isEmpty else { return }
+        lastFrame = time
+        if samples.contains(where: { $0 != 0 }) { lastSignal = time }
+    }
+
+    func state(at time: TimeInterval) -> State {
+        guard let lastFrame, time - lastFrame < 1 else { return .waiting }
+        if let lastSignal, time - lastSignal < 1 { return .signal }
+        return .quiet
+    }
+}
