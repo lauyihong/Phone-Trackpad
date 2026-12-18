@@ -1,5 +1,7 @@
 # Phone Trackpad
 
+<img src="iOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="96" alt="Phone Trackpad app icon: a black pointer arrow on a pale gray disc inside a thin ring, on white">
+
 Use your iPhone as a trackpad for your Mac. Made for a Mac mini with no mouse, where voice control software does the typing.
 
 The two devices connect directly over your local network. The connection is encrypted, uses no server, and needs no third-party dependencies.
@@ -97,6 +99,7 @@ Checked on real devices:
 - [ ] Scroll direction in Safari matches the fingers
 - [ ] Drag a window; if the iPhone locks mid-drag, the Mac does not stay stuck with the button down
 - [ ] A wrong pairing code is rejected
+- [ ] The app icon on the Home Screen, in light, dark and tinted appearance
 
 The audio checklist is in [AUDIO.md](AUDIO.md), and open tasks are in [TODO.md](TODO.md) (both in Chinese).
 
@@ -105,3 +108,4 @@ The audio checklist is in [AUDIO.md](AUDIO.md), and open tasks are in [TODO.md](
 - Design language: [DESIGN.md](DESIGN.md)
 - Design tokens: [design/tokens/tokens.json](design/tokens/tokens.json). After editing them, run `ruby tools/tokens.rb` to validate them and regenerate `Shared/DesignTokens.swift`.
 - Design sources and assumptions: [design/SOURCES.md](design/SOURCES.md)
+- iPhone app icon: a pointer arrow on a fingertip, inside the ring the Mac shows at the pointer. The same white icon is used on light and dark Home Screens, with a grayscale version for tinted ones. [tools/app-icon.swift](tools/app-icon.swift) draws it into `iOS/Assets.xcassets/AppIcon.appiconset`: run `swift tools/app-icon.swift` from the project folder, and add a file path to also save a preview. The Mac app has no custom icon yet.
